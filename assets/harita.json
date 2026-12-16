@@ -1,0 +1,13 @@
+{
+  "noktalar": {
+    "d204": { "ad": "D-204", "kapidanBakis": 0 },
+    "kose": { "ad": "Koridor köşesi" },
+    "wc": { "ad": "Tuvalet", "kapidanBakis": 180 },
+    "kantin": { "ad": "Kantin", "kapidanBakis": 270 }
+  },
+  "yollar": [
+    { "a": "d204", "b": "kose", "adim": 20, "yon": 90 },
+    { "a": "kose", "b": "wc", "adim": 8, "yon": 0 },
+    { "a": "kose", "b": "kantin", "adim": 15, "yon": 90 }
+  ]
+}
