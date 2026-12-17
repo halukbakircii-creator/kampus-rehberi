@@ -7,6 +7,7 @@ Görme engelli öğrenciler için sesli kampüs yönlendirme uygulaması (Flutte
 - Adım ve dönüş algılama, sesli ve titreşimli yönlendirme
 - Sesli komut ve okunan düğmeler
 - Dış mekânda GPS rotası, yakınını arama
+- Yardımcı sekmesi ve Wi-Fi ile konum doğrulama
 - Üniversiteye göre harita
 
 ## Çalıştırma

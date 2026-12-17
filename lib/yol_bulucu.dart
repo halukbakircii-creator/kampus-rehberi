@@ -26,6 +26,7 @@ List<Map<String, dynamic>> yolBul(List<dynamic> yollar, String a, String b) {
           iz[k] = [
             ...iz[n]!,
             {
+              'hedef': k,
               'adim': y['adim'],
               'yon': giris,
               'cikis': cikis,

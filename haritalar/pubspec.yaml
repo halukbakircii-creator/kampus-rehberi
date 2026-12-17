@@ -1,0 +1,26 @@
+name: kampus_rehberi
+description: Sesli kampus rehberi
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_tts: any
+  sensors_plus: any
+  wakelock_plus: any
+  shared_preferences: any
+  speech_to_text: ^7.0.0
+  geolocator: any
+  wifi_scan: any
+  url_launcher: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

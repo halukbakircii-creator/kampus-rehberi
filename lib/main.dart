@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -15,6 +17,7 @@ import 'harita_deposu.dart';
 import 'sesli.dart';
 import 'uni_secimi.dart';
 import 'universiteler.dart';
+import 'wifi.dart';
 import 'yol_bulucu.dart';
 
 const adimEsigi = 1.2; // adım sayılmıyorsa azalt, fazla sayıyorsa artır
@@ -52,6 +55,7 @@ class _RehberState extends State<Rehber> {
   double donus = 0, gereken = 0, bakis = 0, bolumYonu = 0;
   bool merdivende = false, yukari = true;
   String uni = 'mus-alparslan';
+  Map<String, int> wifiSon = {};
   double sapma = 0;
   bool tersUyari = false, sapmaUyari = false;
   String? olcum; // 'ref' ya da 'ben'
@@ -103,10 +107,36 @@ class _RehberState extends State<Rehber> {
     });
   }
 
-  int get hedefAdim {
+  /// Kullanıcının adımı kaydedenin adımından kaç kat uzun ya da kısa.
+  double get oran {
     final ref = kayit?.getInt('ref') ?? 0, ben = kayit?.getInt('ben') ?? 0;
-    final oran = ref > 0 && ben > 0 ? ben / ref : 1.0;
-    return max(1, ((rota[sira]['adim'] as int) * oran).round());
+    return ref > 0 && ben > 0 ? ben / ref : 1.0;
+  }
+
+  int get hedefAdim => max(1, ((rota[sira]['adim'] as int) * oran).round());
+
+  /// Hedefe kalan yolun tahmini özeti (bir adım yaklaşık 65 cm sayılır).
+  String get kalanOzeti {
+    if (rota.isEmpty) return 'Şu an yol tarifi yok';
+    final suAnMerdiven = rota[sira]['merdiven'] == true;
+    var adimlar = suAnMerdiven ? 0 : max(0, hedefAdim - adim);
+    var donus = 0, merdiven = suAnMerdiven ? 1 : 0;
+    for (var i = sira + 1; i < rota.length; i++) {
+      if (rota[i]['merdiven'] == true) {
+        merdiven++;
+      } else {
+        adimlar += ((rota[i]['adim'] as int) * oran).round();
+      }
+      final fark =
+          ((rota[i]['yon'] as num) - (rota[i - 1]['cikis'] as num) + 540) %
+                  360 -
+              180;
+      if (fark.abs() > 45) donus++;
+    }
+    final metre = (adimlar * 0.65).round();
+    return 'Hedefe yaklaşık $adimlar adım, $metre metre kaldı'
+        '${donus > 0 ? ', $donus dönüş' : ''}'
+        '${merdiven > 0 ? ', $merdiven merdiven' : ''}.';
   }
 
   void olc(String kim) {
@@ -184,7 +214,7 @@ class _RehberState extends State<Rehber> {
           '${yol['yukari'] == true ? 'yukarı çık' : 'aşağı in'}. '
           'Bitince Merdiven bitti düğmesine bas.');
     } else {
-      uyar('$on$hedefAdim adım düz yürü');
+      uyar('$on$hedefAdim adım düz yürü.${sira > 0 ? ' $kalanOzeti' : ''}');
     }
   }
 
@@ -209,12 +239,14 @@ class _RehberState extends State<Rehber> {
     if (merdivenYonu == null) return;
     durakli = true;
     final c = await noktaSor(true);
+    if (c != null) wifiSon = await wifiTara();
     durakli = false;
     if (c == null || c.$1.isEmpty || merdivenYonu == null) return;
     final id = sade(c.$1);
     if (id == sonNokta) return;
     final cikis = ((bakis / 90).round() * 90) % 360;
     noktalar[id] ??= <String, dynamic>{'ad': c.$1};
+    if (wifiSon.isNotEmpty) noktalar[id]['wifi'] = wifiSon;
     if (c.$2 != null) noktalar[id]['kapidanBakis'] = (cikis + c.$2!) % 360;
     yollar.add({
       'a': sonNokta,
@@ -310,6 +342,7 @@ class _RehberState extends State<Rehber> {
     if (rota.isEmpty || donusBekliyor) return;
     setState(() => adim++);
     if (adim == hedefAdim - 3) tts.speak('3 adım kaldı');
+    if (adim % 15 == 0 && adim < hedefAdim - 3) tts.speak(kalanOzeti);
     if (adim < hedefAdim) return;
     sonrakiBolum();
   }
@@ -327,6 +360,14 @@ class _RehberState extends State<Rehber> {
         if (!r.finalResult) return;
         final soz = sade(r.recognizedWords);
         if (soz.contains('durdur')) return durdur();
+        if (soz.contains('kaldı')) {
+          soyle(kalanOzeti);
+          return;
+        }
+        if (soz.contains('neredeyim')) {
+          dogrula();
+          return;
+        }
         if (soz.contains('buradayım')) {
           for (final n in noktalar.entries) {
             if (n.value['kapidanBakis'] != null && soz.contains(n.key)) {
@@ -395,6 +436,30 @@ class _RehberState extends State<Rehber> {
     soyle('Nokta silindi');
   }
 
+  /// Wi-Fi sinyallerinden hangi kayıtlı noktaya yakın olduğunu söyler.
+  Future<void> dogrula() async {
+    soyle('Konum kontrol ediliyor');
+    final e = enBenzerNokta(await wifiTara(), noktalar);
+    if (e == null) {
+      soyle('Yeterli Wi-Fi verisi yok. Bu özellik kayıtta Wi-Fi alınan '
+          'noktalarda çalışır.');
+      return;
+    }
+    soyle('${noktalar[e.id]['ad']} noktasına yakınsın. '
+        'Güven: ${e.guven}. Bu bir tahmindir.');
+  }
+
+  Future<void> haritadaAc() async {
+    try {
+      await Geolocator.requestPermission();
+      final p = await Geolocator.getCurrentPosition();
+      await launchUrl(Uri.parse('geo:${p.latitude},${p.longitude}'
+          '?q=${p.latitude},${p.longitude}'));
+    } catch (_) {
+      soyle('Konum alınamadı');
+    }
+  }
+
   // ---- Rota kaydetme ----
   Future<(String, int?)?> noktaSor(bool kapiSor) {
     var ad = '';
@@ -424,6 +489,7 @@ class _RehberState extends State<Rehber> {
   Future<void> kayitBaslat() async {
     durakli = true;
     final c = await noktaSor(false);
+    if (c != null) wifiSon = await wifiTara();
     durakli = false;
     if (c == null || c.$1.isEmpty) return;
     final id = sade(c.$1);
@@ -433,6 +499,7 @@ class _RehberState extends State<Rehber> {
       return;
     }
     noktalar[id] ??= {'ad': c.$1, 'kapidanBakis': 0};
+    if (eski == null) noktalar[id]['wifi'] = wifiSon;
     rota = [];
     donusBekliyor = false;
     merdivende = false;
@@ -455,12 +522,14 @@ class _RehberState extends State<Rehber> {
     }
     durakli = true;
     final c = await noktaSor(true);
+    if (c != null) wifiSon = await wifiTara();
     durakli = false;
     if (c == null || c.$1.isEmpty || sonNokta == null) return;
     final id = sade(c.$1);
     if (id == sonNokta) return;
     final yon = ((bolumYonu / 90).round() * 90) % 360;
     noktalar[id] ??= <String, dynamic>{'ad': c.$1};
+    if (wifiSon.isNotEmpty) noktalar[id]['wifi'] = wifiSon;
     if (c.$2 != null) noktalar[id]['kapidanBakis'] = (yon + c.$2!) % 360;
     yollar.add({'a': sonNokta, 'b': id, 'adim': adim, 'yon': yon});
     sonNokta = id;
@@ -585,13 +654,18 @@ class _RehberState extends State<Rehber> {
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
-        length: 2,
+        length: 3,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('Kampüs rehberi'),
             bottom: TabBar(
-                onTap: (i) => tts.speak(i == 0 ? 'Yol tarifi' : 'Harita kaydı'),
-                tabs: const [Tab(text: 'Yol tarifi'), Tab(text: 'Harita kaydı')]),
+                onTap: (i) =>
+                    tts.speak(['Yol tarifi', 'Harita kaydı', 'Yardımcı'][i]),
+                tabs: const [
+                  Tab(text: 'Yol'),
+                  Tab(text: 'Kayıt'),
+                  Tab(text: 'Yardımcı'),
+                ]),
           ),
           bottomNavigationBar: SafeArea(
             child: SizedBox(
@@ -610,37 +684,80 @@ class _RehberState extends State<Rehber> {
             ),
             Expanded(
               child: TabBarView(children: [
+                // 1) Yol tarifi: yalnızca o an gereken düğmeler görünür
                 ListView(padding: const EdgeInsets.all(16), children: [
-                  dugme('Üniversite: $uniAd', uniDegistir),
-                  secim('Neredesin:', baslangic, (v) => baslangic = v),
-                  secim('Nereye:', hedef, (v) => hedef = v),
-                  dugme('Dışarısı ve yardım', disariAc),
-                  dugme('Başla', basla),
-                  dugme('Tekrar et', () => tts.speak(mesaj)),
-                  dugme('Döndüm', yuru),
-                  dugme('Merdiven bitti', merdivenBitti),
-                  dugme('Durdur', durdur),
+                  if (rota.isEmpty) ...[
+                    dugme('Üniversite: $uniAd', uniDegistir),
+                    secim('Neredesin:', baslangic, (v) => baslangic = v),
+                    secim('Nereye:', hedef, (v) => hedef = v),
+                    dugme('Başla', basla),
+                    dugme('Neredeyim? (Wi-Fi ile)', dogrula),
+                    dugme('Dışarısı ve yardım', disariAc),
+                  ] else ...[
+                    dugme('Ne kadar kaldı?', () => soyle(kalanOzeti)),
+                    if (donusBekliyor) dugme('Döndüm', yuru),
+                    if (merdivende) dugme('Merdiven bitti', merdivenBitti),
+                    dugme('Tekrar et', () => tts.speak(mesaj)),
+                    dugme('Durdur', durdur),
+                  ],
                   if (sor) ...[
                     dugme('Doğru yere vardım', () => sonuc(true)),
                     dugme('Yanlış yer', () => sonuc(false)),
                   ],
                 ]),
+                // 2) Harita kaydı
                 ListView(padding: const EdgeInsets.all(16), children: [
-                  dugme('Kaydı başlat', kayitBaslat),
-                  dugme('Nokta koy', noktaKoy),
-                  dugme('Merdiven: yukarı', () => merdivenBasla(true)),
-                  dugme('Merdiven: aşağı', () => merdivenBasla(false)),
-                  dugme('Merdiven bitti', merdivenBitti),
-                  dugme('Kaydı bitir', durdur),
-                  dugme('Haritayı güncelle', haritaIndir),
-                  dugme('Haritayı paylaş', disaAktar),
-                  dugme('Nokta sil', noktaSil),
-                  dugme('Haritayı sil', sil),
-                  dugme('Ölçüm: kaydeden', () => olc('ref')),
-                  dugme('Ölçüm: kullanan', () => olc('ben')),
-                  const SizedBox(height: 16),
+                  if (sonNokta == null)
+                    dugme('Kaydı başlat', kayitBaslat)
+                  else ...[
+                    if (merdivenYonu == null) ...[
+                      dugme('Nokta koy', noktaKoy),
+                      dugme('Merdiven: yukarı', () => merdivenBasla(true)),
+                      dugme('Merdiven: aşağı', () => merdivenBasla(false)),
+                    ] else
+                      dugme('Merdiven bitti', merdivenBitti),
+                    dugme('Kaydı bitir', durdur),
+                  ],
+                  ExpansionTile(
+                    title: const Text('Araçlar'),
+                    children: [
+                      dugme('Haritayı güncelle', haritaIndir),
+                      dugme('Haritayı paylaş', disaAktar),
+                      dugme('Nokta sil', noktaSil),
+                      dugme('Haritayı sil', sil),
+                      dugme('Ölçüm: kaydeden', () => olc('ref')),
+                      dugme('Ölçüm: kullanan', () => olc('ben')),
+                    ],
+                  ),
                   Text('Kayıtlı nokta: ${noktalar.length}'),
                   Text('Test: $deneme deneme, $basari başarılı'),
+                ]),
+                // 3) Yardım eden kişi için
+                ListView(padding: const EdgeInsets.all(16), children: [
+                  const Text('Yardım eden kişi için',
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                  const Text('Aşağıdaki talimatı okuyup yanındaki kişiye '
+                      'söyleyebilirsin. Uygulama bir tahmindir, ortamı sen '
+                      'kontrol et.'),
+                  const SizedBox(height: 12),
+                  Text('Üniversite: $uniAd'),
+                  Text('Başlangıç: ${noktalar[baslangic]?['ad'] ?? '-'}'),
+                  Text('Hedef: ${noktalar[hedef]?['ad'] ?? '-'}'),
+                  Text('Şu anki talimat: $mesaj',
+                      style: const TextStyle(fontSize: 20)),
+                  if (rota.isNotEmpty) Text('Kalan: $kalanOzeti'),
+                  if (rota.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    const Text('Rota:',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    for (var k = 0; k < rota.length; k++)
+                      Text('${k == sira ? '▶ ' : ''}${k + 1}. '
+                          '${noktalar[rota[k]['hedef']]?['ad']} '
+                          '(${rota[k]['merdiven'] == true ? 'merdiven' : '${rota[k]['adim']} adım'})'),
+                  ],
+                  dugme('Neredeyim? (Wi-Fi ile)', dogrula),
+                  dugme('Konumu haritada aç', haritadaAc),
+                  dugme('Yardım: ara ya da konum gönder', disariAc),
                 ]),
               ]),
             ),

@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-
+/// OpenStreetMap verisi © OpenStreetMap katkıcıları (ODbL).
+/// Ücretsiz sunucular: hafif kullan, saniyede en fazla bir istek.
 const _kimlik = 'KampusRehberi/1.0 (github.com/halukbakircii-creator/kampus-rehberi)';
 
 class Yer {

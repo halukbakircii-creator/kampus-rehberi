@@ -15,6 +15,7 @@ dependencies:
   shared_preferences: any
   speech_to_text: ^7.0.0
   geolocator: any
+  wifi_scan: any
   url_launcher: any
 
 dev_dependencies:
