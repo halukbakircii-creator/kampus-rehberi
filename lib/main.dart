@@ -355,7 +355,7 @@ class _RehberState extends State<Rehber> {
       return;
     }
     await stt.listen(
-      localeId: 'tr_TR',
+      listenOptions: SpeechListenOptions(localeId: 'tr_TR'),
       onResult: (r) {
         if (!r.finalResult) return;
         final soz = sade(r.recognizedWords);

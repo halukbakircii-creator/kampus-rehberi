@@ -18,7 +18,7 @@ class _UniSecimiState extends State<UniSecimi> {
   Future<void> dinle() async {
     if (!await stt.initialize()) return;
     await stt.listen(
-      localeId: 'tr_TR',
+      listenOptions: SpeechListenOptions(localeId: 'tr_TR'),
       onResult: (r) {
         if (r.finalResult && mounted) {
           setState(() => arama.text = r.recognizedWords);

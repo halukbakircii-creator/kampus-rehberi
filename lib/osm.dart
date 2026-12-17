@@ -3,7 +3,7 @@ import 'dart:io';
 
 /// OpenStreetMap verisi © OpenStreetMap katkıcıları (ODbL).
 /// Ücretsiz sunucular: hafif kullan, saniyede en fazla bir istek.
-const _kimlik = 'KampusRehberi/1.0 (github.com/halukbakircii-creator/kampus-rehberi)';
+const _kimlik = 'KampusRehberi/1.0 (github.com/KULLANICI/kampus-rehberi)';
 
 class Yer {
   Yer(this.ad, this.enlem, this.boylam);

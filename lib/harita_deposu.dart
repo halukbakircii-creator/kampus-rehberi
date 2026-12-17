@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-
+// KULLANICI yerine GitHub kullanıcı adını yaz
 const _depo =
-    'https://raw.githubusercontent.com/halukbakircii-creator/kampus-rehberi/main/haritalar';
+    'https://raw.githubusercontent.com/KULLANICI/kampus-rehberi/main/haritalar';
 
 Future<String> haritaGetir(String uni) async {
   final istemci = HttpClient()..connectionTimeout = const Duration(seconds: 8);
